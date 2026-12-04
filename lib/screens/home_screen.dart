@@ -228,7 +228,7 @@ class _DashboardPageState extends State<_DashboardPage> {
       onRefresh: _fetchDashboard,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -249,9 +249,21 @@ class _DashboardPageState extends State<_DashboardPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(t.recentTransactions,
-                    style: GoogleFonts.spaceGrotesk(
-                        fontSize: 16, fontWeight: FontWeight.w700, color: kText)),
+                Row(
+                  children: [
+                    Text(t.recentTransactions,
+                        style: GoogleFonts.spaceGrotesk(
+                            fontSize: 16, fontWeight: FontWeight.w700, color: kText)),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      icon: const Icon(Icons.refresh_rounded, size: 18, color: kPrimary),
+                      onPressed: _fetchDashboard,
+                      tooltip: 'Tải lại',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
+                  ],
+                ),
                 TextButton(
                   onPressed: () => widget.onNavigate(3),
                   child: Text(t.viewAll,
@@ -349,59 +361,60 @@ class _DashboardPageState extends State<_DashboardPage> {
   void _showTransactionDetails(Map<String, dynamic> value) {
     final t = AppLocalizations.of(context)!;
 
-    showModalBottomSheet(
+    showDialog(
       context: context,
-      isScrollControlled: true,        // ← cho phép control height
-      useRootNavigator: true,          // ← tránh bị chặn bởi bottom nav
-      backgroundColor: Colors.transparent,
-      builder: (_) => TransactionDetailSheet(
-        data: value,
-        t: t,
-        onDelete: () async {
-          Navigator.pop(context); // đóng bottom sheet trước
-          try {
-            await TransactionService.deleteTransaction(
-                value['id'], Session.token!);
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text('Đã xoá giao dịch',
-                    style: GoogleFonts.dmSans(fontWeight: FontWeight.w600)),
-                backgroundColor: kError,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-              ));
-              
-              _loadPeriodAndFetch();
-              
+      useRootNavigator: true,
+      builder: (_) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: TransactionDetailSheet(
+          data: value,
+          t: t,
+          onDelete: () async {
+            Navigator.pop(context); // đóng dialog trước
+            try {
+              await TransactionService.deleteTransaction(
+                  value['id'], Session.token!);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text('Đã xoá giao dịch',
+                      style: GoogleFonts.dmSans(fontWeight: FontWeight.w600)),
+                  backgroundColor: kError,
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ));
+                
+                _loadPeriodAndFetch();
+                
+              }
+            } on ApiException catch (e) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(e.message),
+                  backgroundColor: kError,
+                ));
+              }
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('Không thể kết nối server.'),
+                  backgroundColor: kError,
+                ));
+              }
             }
-          } on ApiException catch (e) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(e.message),
-                backgroundColor: kError,
-              ));
-            }
-          } catch (_) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('Không thể kết nối server.'),
-                backgroundColor: kError,
-              ));
-            }
-          }
-        },
-        onEdit: () {
-          Navigator.pop(context);
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => EditTransactionScreen(
-                transactionId: value['id'] as int,
+          },
+          onEdit: () {
+            Navigator.pop(context);
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => EditTransactionScreen(
+                  transactionId: value['id'] as int,
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -462,16 +475,16 @@ class _BalanceCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
             colors: [kPrimary, kPrimaryL],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(color: kPrimary.withOpacity(0.3),
-              blurRadius: 24, offset: const Offset(0, 8))
+              blurRadius: 16, offset: const Offset(0, 4))
         ],
       ),
       child: Column(
@@ -483,13 +496,13 @@ class _BalanceCard extends StatelessWidget {
             children: [
               Text(t.totalBalance,
                   style: GoogleFonts.dmSans(
-                      color: Colors.white70, fontSize: 14)),
+                      color: Colors.white70, fontSize: 13)),
               // Period selector
               GestureDetector(
                 onTap: () => _showPeriodPicker(context, t),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 10, vertical: 4),
+                      horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.15),
                     borderRadius: BorderRadius.circular(20),
@@ -497,90 +510,58 @@ class _BalanceCard extends StatelessWidget {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(period.label(t),
                         style: GoogleFonts.dmSans(
-                            color: Colors.white, fontSize: 12,
+                            color: Colors.white, fontSize: 11,
                             fontWeight: FontWeight.w600)),
                     const SizedBox(width: 4),
                     const Icon(Icons.keyboard_arrow_down_rounded,
-                        color: Colors.white, size: 16),
+                        color: Colors.white, size: 14),
                   ]),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
 
-          // Total balance amount
-          loading
-              ? const SizedBox(
-                  height: 36,
-                  child: Center(child: LinearProgressIndicator(
-                      backgroundColor: Colors.white24,
-                      color: Colors.white)))
-              : Text(
-                  Utils.moneyFormatFromDouble(data.totalBalance),
-                  style: GoogleFonts.spaceGrotesk(
-                      color: Colors.white, fontSize: 28,
-                      fontWeight: FontWeight.w700),
+          // Total balance amount aligned right
+          Align(
+            alignment: Alignment.centerRight,
+            child: loading
+                ? const SizedBox(
+                    height: 30,
+                    width: 140,
+                    child: Center(child: LinearProgressIndicator(
+                        backgroundColor: Colors.white24,
+                        color: Colors.white)))
+                : Text(
+                    Utils.moneyFormatFromDouble(data.totalBalance),
+                    style: GoogleFonts.spaceGrotesk(
+                        color: Colors.white, fontSize: 24,
+                        fontWeight: FontWeight.w700),
+                  ),
+          ),
+          const SizedBox(height: 12),
+
+          // Income + Expense on the same row
+          Row(
+            children: [
+              Expanded(
+                child: _BalanceStat(
+                  label:  t.income,
+                  amount: loading ? '—' : Utils.moneyFormatFromDouble(data.income),
+                  icon:   Icons.arrow_downward_rounded,
+                  color:  const Color(0xFF86EFAC),
                 ),
-          const SizedBox(height: 20),
-
-          // Income + Expense
-          // Column(children: [
-          //   _BalanceStat(
-          //     label:  t.income,
-          //     amount: loading ? '—' : Utils.moneyFormatFromDouble(data.income),
-          //     icon:   Icons.arrow_downward_rounded,
-          //     color:  const Color(0xFF86EFAC),
-          //   ),
-          //   const SizedBox(height: 24),
-          //   _BalanceStat(
-          //     label:  t.expense,
-          //     amount: loading ? '—' : Utils.moneyFormatFromDouble(data.expense),
-          //     icon:   Icons.arrow_upward_rounded,
-          //     color:  const Color(0xFFFCA5A5),
-          //   ),
-          // ]),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              // Lấy chiều rộng hiện tại của màn hình
-              final width = MediaQuery.sizeOf(context).width;
-              final isTablet = width >= 600; // Định nghĩa breakpoint chuẩn cho Tablet
-
-              // 1. Tạo sẵn Widget thẻ Income
-              final incomeWidget = _BalanceStat(
-                label:  t.income,
-                amount: loading ? '—' : Utils.moneyFormatFromDouble(data.income),
-                icon:   Icons.arrow_downward_rounded,
-                color:  const Color(0xFF86EFAC),
-              );
-
-              // 2. Tạo sẵn Widget thẻ Expense
-              final expenseWidget = _BalanceStat(
-                label:  t.expense,
-                amount: loading ? '—' : Utils.moneyFormatFromDouble(data.expense),
-                icon:   Icons.arrow_upward_rounded,
-                color:  const Color(0xFFFCA5A5),
-              );
-
-              // Tự động phân nhánh giao diện dựa theo thiết bị
-              if (isTablet) {
-                return Row(
-                  children: [
-                    Expanded(child: incomeWidget),  // Bọc Expanded để chia đôi tỷ lệ 50-50
-                    const SizedBox(width: 24),     // Khoảng cách theo chiều NGANG cho Tablet
-                    Expanded(child: expenseWidget), // Bọc Expanded để chia đôi tỷ lệ 50-50
-                  ],
-                );
-              } else {
-                return Column(
-                  children: [
-                    incomeWidget,
-                    const SizedBox(height: 24),    // Khoảng cách theo chiều DỌC cho Phone
-                    expenseWidget,
-                  ],
-                );
-              }
-            },
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _BalanceStat(
+                  label:  t.expense,
+                  amount: loading ? '—' : Utils.moneyFormatFromDouble(data.expense),
+                  icon:   Icons.arrow_upward_rounded,
+                  color:  const Color(0xFFFCA5A5),
+                ),
+              ),
+            ],
           )
         ],
       ),
@@ -688,11 +669,8 @@ class _TxItem extends StatelessWidget {
     //     : isExpense ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       child: Row(children: [
-        // Icon
-        TransactionIconWidget(type: type, radius: 20, iconSize: 14),
-        const SizedBox(width: 12),
         // Content + date
         Expanded(
           child: Column(

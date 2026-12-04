@@ -69,14 +69,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
   late DateTime _from;
   late DateTime _to;
 
+  final _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
   @override
   void initState() {
     super.initState();
-    // ← dùng local var trước, rồi assign vào instance
     final range = _preset.range;
     _from = range.$1;
     _to   = range.$2;
     _load();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -86,6 +94,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         Session.token!,
         fromDate: _from.toIso8601String(),
         toDate: _to.toIso8601String(),
+        query: _searchQuery,
       );
       setState(() { _txns = data; _loading = false; });
     } catch (e) {
@@ -154,6 +163,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
           to: _to,
           onPreset: _selectPreset,
           onCustom: _pickCustomRange,
+          onSearch: (q) {
+            setState(() => _searchQuery = q);
+            _load();
+          },
+          searchCtrl: _searchCtrl,
           t: t,
         ),
         Expanded(
@@ -189,7 +203,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     Center(child: Column(children: [
       Icon(Icons.receipt_long_outlined, size: 64, color: kBorder),
       const SizedBox(height: 16),
-      Text('Không có giao dịch',
+      Text(_searchQuery.isNotEmpty ? 'Không tìm thấy giao dịch phù hợp' : 'Không có giao dịch',
           style: GoogleFonts.spaceGrotesk(
               fontSize: 18, fontWeight: FontWeight.w700, color: kSubtext)),
     ])),
@@ -201,7 +215,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     separatorBuilder: (_, __) => const SizedBox(height: 10),
     itemBuilder: (ctx, i) => _TxnTile(
       txn: _txns[i],
-      onRefresh: _load,         // để detail sheet có thể trigger reload
+      onRefresh: _load,
     ),
   );
 }
@@ -214,6 +228,8 @@ class _FilterBar extends StatelessWidget {
   final DateTime to;
   final ValueChanged<_DatePreset> onPreset;
   final VoidCallback onCustom;
+  final ValueChanged<String> onSearch;
+  final TextEditingController searchCtrl;
   final AppLocalizations t;
 
   const _FilterBar({
@@ -222,6 +238,8 @@ class _FilterBar extends StatelessWidget {
     required this.to,
     required this.onPreset,
     required this.onCustom,
+    required this.onSearch,
+    required this.searchCtrl,
     required this.t,
   });
 
@@ -241,6 +259,38 @@ class _FilterBar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Search bar
+          TextField(
+            controller: searchCtrl,
+            onChanged: onSearch,
+            decoration: InputDecoration(
+              hintText: 'Tìm kiếm nội dung, số tiền, ghi chú, tag...',
+              hintStyle: GoogleFonts.dmSans(fontSize: 13, color: kSubtext),
+              prefixIcon: const Icon(Icons.search_rounded, size: 20, color: kSubtext),
+              suffixIcon: searchCtrl.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear_rounded, size: 18, color: kSubtext),
+                      onPressed: () {
+                        searchCtrl.clear();
+                        onSearch('');
+                      },
+                    )
+                  : null,
+              filled: true,
+              fillColor: kBg,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none),
+              enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: kPrimary, width: 1.5)),
+            ),
+          ),
+          const SizedBox(height: 10),
           // Chip row
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -420,60 +470,60 @@ class _TxnTileState extends State<_TxnTile> {
 
   void _showDetail(BuildContext context) {
     final t = AppLocalizations.of(context)!;   // ← context đúng, từ State
-    showModalBottomSheet(
+    showDialog(
       context: context,
-      useSafeArea: true, 
-      isScrollControlled: true, 
-      useRootNavigator: true,          // ← tránh bị chặn bởi bottom nav
-      backgroundColor: Colors.transparent,
-      builder: (_) => TransactionDetailSheet(
-        data: widget.txn,
-        t: t,
-        onEdit: () {
-          Navigator.pop(context);
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => EditTransactionScreen(
-                transactionId: widget.txn['id'] as int,
+      useRootNavigator: true,
+      builder: (_) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: TransactionDetailSheet(
+          data: widget.txn,
+          t: t,
+          onEdit: () {
+            Navigator.pop(context);
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => EditTransactionScreen(
+                  transactionId: widget.txn['id'] as int,
+                ),
               ),
-            ),
-          ).then((_) => widget.onRefresh()); // refresh sau khi edit xong
-        }, 
-        onDelete: () async {
-          Navigator.pop(context); // đóng bottom sheet trước
-          try {
-            await TransactionService.deleteTransaction(
-                widget.txn['id'], Session.token!);
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text('Đã xoá giao dịch',
-                    style: GoogleFonts.dmSans(fontWeight: FontWeight.w600)),
-                backgroundColor: kError,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-              ));
-              
-              // _loadPeriodAndFetch();
-              
+            ).then((_) => widget.onRefresh()); // refresh sau khi edit xong
+          }, 
+          onDelete: () async {
+            Navigator.pop(context); // đóng dialog trước
+            try {
+              await TransactionService.deleteTransaction(
+                  widget.txn['id'], Session.token!);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text('Đã xoá giao dịch',
+                      style: GoogleFonts.dmSans(fontWeight: FontWeight.w600)),
+                  backgroundColor: kError,
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ));
+                
+                // _loadPeriodAndFetch();
+                
+              }
+            } on TransactionService.ApiException catch (e) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(e.message),
+                  backgroundColor: kError,
+                ));
+              }
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('Không thể kết nối server.'),
+                  backgroundColor: kError,
+                ));
+              }
             }
-          } on TransactionService.ApiException catch (e) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(e.message),
-                backgroundColor: kError,
-              ));
-            }
-          } catch (_) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('Không thể kết nối server.'),
-                backgroundColor: kError,
-              ));
-            }
-          }
-        },
+          },
+        ),
       ),
     );
   }

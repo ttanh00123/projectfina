@@ -7,6 +7,7 @@ import 'package:taexpense/app_constants.dart';
 import 'package:taexpense/models/prompt_result.dart';
 import 'package:taexpense/services/prompt_service.dart';
 import 'package:taexpense/services/master_data_store.dart';
+import 'package:taexpense/services/transaction_service.dart' as TransactionService;
 import 'package:taexpense/session.dart';
 import 'package:taexpense/utils/utils.dart';
 import '../models/user_model.dart';
@@ -20,11 +21,16 @@ class _Msg {
   final bool isUser;
   final PromptResult? result;
   final bool isLoading;
-  _Msg(
-      {required this.text,
-      required this.isUser,
-      this.result,
-      this.isLoading = false});
+  bool isSaving;
+  bool isSaved;
+  _Msg({
+    required this.text,
+    required this.isUser,
+    this.result,
+    this.isLoading = false,
+    this.isSaving = false,
+    this.isSaved = false,
+  });
 }
 
 class ChatScreen extends StatefulWidget {
@@ -133,6 +139,86 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     }
   }
 
+  Future<void> _saveNow(_Msg msg) async {
+    if (msg.result == null || msg.isSaved || msg.isSaving) return;
+
+    setState(() => msg.isSaving = true);
+
+    try {
+      final d = msg.result!.data;
+      final wallets = MasterDataStore().wallets;
+      final categories = MasterDataStore().categories;
+
+      final fromWallet = d.wallet != null
+          ? wallets.where((w) => w.id == d.wallet!.id).firstOrNull ??
+              (wallets.isNotEmpty ? wallets.first : null)
+          : (wallets.isNotEmpty ? wallets.first : null);
+
+      final toWallet = d.toWallet != null
+          ? wallets.where((w) => w.id == d.toWallet!.id).firstOrNull ??
+              (wallets.length > 1 ? wallets[1] : null)
+          : (wallets.length > 1 ? wallets[1] : null);
+
+      final matchedCategory =
+          categories.where((c) => c.id == d.category).firstOrNull;
+
+      final payload = {
+        'type': d.type,
+        'wallet_id': fromWallet?.id ?? 1,
+        'to_wallet_id': d.type == AppConstants.TRANSFER ? toWallet?.id : null,
+        'amount': d.amount,
+        'receive_amount': d.receiveAmount,
+        'currency': fromWallet?.currency ?? d.currency,
+        'category_id': d.type == AppConstants.TRANSFER
+            ? null
+            : (matchedCategory?.id ?? d.category),
+        'content': d.content,
+        'note': d.note,
+        'date_time': d.dateTime,
+        'request_id': msg.result!.requestId,
+      };
+
+      await TransactionService.saveTransaction(payload, Session.token!);
+
+      setState(() {
+        msg.isSaving = false;
+        msg.isSaved = true;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Đã lưu giao dịch thành công',
+              style: GoogleFonts.dmSans(fontWeight: FontWeight.w600)),
+          backgroundColor: kPrimary,
+          behavior: SnackBarBehavior.floating,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ));
+        _addBot('✅ Giao dịch đã được lưu thành công.');
+      }
+    } on TransactionService.ApiException catch (e) {
+      setState(() => msg.isSaving = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Lỗi: ${e.message}',
+              style: GoogleFonts.dmSans(fontWeight: FontWeight.w600)),
+          backgroundColor: kError,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    } catch (_) {
+      setState(() => msg.isSaving = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Không thể kết nối đến máy chủ',
+              style: GoogleFonts.dmSans(fontWeight: FontWeight.w600)),
+          backgroundColor: kError,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    }
+  }
+
   String formatTransactionText(dynamic d) {
     // 2. Xác định symbol, nếu không có trong map thì dùng chính mã currency
     final symbol = kCurrencySymbols[d.currency] ?? d.currency;
@@ -237,42 +323,33 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         ),
       ),
       body: SafeArea(
-        child: Stack(children: [
-          Column(children: [
-            Expanded(
-              child: ListView.builder(
-                controller: _scroll,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                itemCount: _msgs.length,
-                itemBuilder: (_, i) => _BubbleWidget(
-                    msg: _msgs[i],
-                    onConfirm: (r) {
-                      Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) =>
-                                  CreateTransactionScreen(prefill: r.data)));
-                    }),
-              ),
+        child: Column(children: [
+          Expanded(
+            child: ListView.builder(
+              controller: _scroll,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              itemCount: _msgs.length,
+              itemBuilder: (_, i) => _BubbleWidget(
+                  msg: _msgs[i],
+                  onReview: (r) {
+                    Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                CreateTransactionScreen(prefill: r.data)));
+                  },
+                  onSaveNow: (m) => _saveNow(m)),
             ),
-            _InputBar(
-              ctrl: _textCtrl,
-              hint: t.chatInputHint,
-              listeningText: t.listeningText,
-              listening: _listening,
-              micAnim: _micAnim,
-              onSend: () => _send(_textCtrl.text),
-            ),
-          ]),
-          Positioned(
-            right: 18,
-            bottom: _listening ? 112 : 78,
-            child: _RobotMicButton(
-              listening: _listening,
-              micAnim: _micAnim,
-              onTap: _toggleMic,
-            ),
+          ),
+          _InputBar(
+            ctrl: _textCtrl,
+            hint: t.chatInputHint,
+            listeningText: t.listeningText,
+            listening: _listening,
+            micAnim: _micAnim,
+            onSend: () => _send(_textCtrl.text),
+            onMicTap: _toggleMic,
           ),
         ]),
       ),
@@ -283,8 +360,13 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 // ── Chat bubble ───────────────────────────────────────────────────────────────
 class _BubbleWidget extends StatelessWidget {
   final _Msg msg;
-  final ValueChanged<PromptResult> onConfirm;
-  const _BubbleWidget({required this.msg, required this.onConfirm});
+  final ValueChanged<PromptResult> onReview;
+  final ValueChanged<_Msg> onSaveNow;
+  const _BubbleWidget({
+    required this.msg,
+    required this.onReview,
+    required this.onSaveNow,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -333,13 +415,97 @@ class _BubbleWidget extends StatelessWidget {
               ),
               if (msg.result != null) ...[
                 const SizedBox(height: 8),
-                _ConfirmButton(onTap: () => onConfirm(msg.result!)),
+                if (msg.isSaved)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.check_circle_rounded,
+                          color: kPrimary, size: 16),
+                      const SizedBox(width: 6),
+                      Text('Đã lưu giao dịch',
+                          style: GoogleFonts.dmSans(
+                              color: kPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13)),
+                    ],
+                  )
+                else
+                  _ActionButtons(
+                    isSaving: msg.isSaving,
+                    onSaveNow: () => onSaveNow(msg),
+                    onReview: () => onReview(msg.result!),
+                  ),
               ],
             ],
           )),
           if (msg.isUser) const SizedBox(width: 8),
         ],
       ),
+    );
+  }
+}
+
+class _ActionButtons extends StatelessWidget {
+  final VoidCallback onSaveNow;
+  final VoidCallback onReview;
+  final bool isSaving;
+
+  const _ActionButtons({
+    required this.onSaveNow,
+    required this.onReview,
+    required this.isSaving,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Xem lại button (renamed from Xác nhận & Lưu)
+        OutlinedButton.icon(
+          onPressed: isSaving ? null : onReview,
+          icon: const Icon(Icons.preview_rounded, size: 16, color: kPrimary),
+          label: Text('Xem lại',
+              style: GoogleFonts.dmSans(
+                  color: kPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5)),
+          style: OutlinedButton.styleFrom(
+            side: const BorderSide(color: kPrimary, width: 1.5),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          ),
+        ),
+        const SizedBox(width: 8),
+        // Lưu ngay button
+        ElevatedButton.icon(
+          onPressed: isSaving ? null : onSaveNow,
+          icon: isSaving
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+              : const Icon(Icons.check_circle_outline_rounded,
+                  size: 16, color: Colors.white),
+          label: Text('Lưu ngay',
+              style: GoogleFonts.dmSans(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: kPrimary,
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -368,38 +534,6 @@ class _BubbleText extends StatelessWidget {
       children: spans,
     ));
   }
-}
-
-class _ConfirmButton extends StatelessWidget {
-  final VoidCallback onTap;
-  const _ConfirmButton({required this.onTap});
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-          decoration: BoxDecoration(
-            color: kPrimary,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                  color: kPrimary.withOpacity(0.3),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4))
-            ],
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.check_circle_outline_rounded,
-                color: Colors.white, size: 16),
-            const SizedBox(width: 6),
-            Text('Xác nhận & Lưu',
-                style: GoogleFonts.dmSans(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5)),
-          ]),
-        ),
-      );
 }
 
 class _LoadingBubble extends StatelessWidget {
@@ -480,11 +614,13 @@ class _InputBar extends StatelessWidget {
   final String hint, listeningText;
   final AnimationController micAnim;
   final VoidCallback onSend;
+  final VoidCallback onMicTap;
   const _InputBar(
       {required this.ctrl,
       required this.listening,
       required this.micAnim,
       required this.onSend,
+      required this.onMicTap,
       required this.hint,
       required this.listeningText});
 
@@ -542,7 +678,33 @@ class _InputBar extends StatelessWidget {
               ),
               onSubmitted: (_) => onSend(),
             )),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
+            // Mic button
+            GestureDetector(
+              onTap: onMicTap,
+              child: AnimatedBuilder(
+                animation: micAnim,
+                builder: (_, __) {
+                  final glow = listening ? micAnim.value : 0.0;
+                  return Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: listening
+                          ? Color.lerp(kError, const Color(0xFFFF6B6B), glow)!
+                          : kPrimary,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      listening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
             // Send button
             GestureDetector(
               onTap: onSend,
@@ -556,74 +718,5 @@ class _InputBar extends StatelessWidget {
             ),
           ]),
         ]),
-      );
-}
-
-class _RobotMicButton extends StatelessWidget {
-  final bool listening;
-  final AnimationController micAnim;
-  final VoidCallback onTap;
-
-  const _RobotMicButton({
-    required this.listening,
-    required this.micAnim,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-        onTap: onTap,
-        child: AnimatedBuilder(
-          animation: micAnim,
-          builder: (_, __) {
-            final glow = listening ? micAnim.value : 0.0;
-            return Transform.translate(
-              offset: Offset(0, listening ? -2 * glow : 0),
-              child: Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: listening
-                      ? Color.lerp(kError, const Color(0xFFFF6B6B), glow)!
-                      : kPrimary,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: (listening ? kError : kPrimary).withValues(
-                          alpha: listening ? 0.28 + glow * 0.18 : 0.26),
-                      blurRadius: listening ? 18 + glow * 10 : 16,
-                      offset: const Offset(0, 8),
-                      spreadRadius: listening ? 2 : 0,
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    const Icon(Icons.smart_toy_rounded,
-                        color: Colors.white, size: 30),
-                    Positioned(
-                      right: 13,
-                      bottom: 13,
-                      child: Container(
-                        width: 13,
-                        height: 13,
-                        decoration: BoxDecoration(
-                          color: listening ? Colors.white : kBg,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.mic_rounded,
-                          color: listening ? kError : kPrimary,
-                          size: 9,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
       );
 }

@@ -1,26 +1,35 @@
-# Implementation Plan - Add Search Functionality to History Screen
+# Implementation Plan - Server-Side Search for Transactions
 
-This plan details adding a search bar to the History screen (`HistoryScreen`), allowing users to filter transactions in real-time by **content**, **amount**, **note**, and **tags**.
+To ensure search accuracy and handle pagination / large transaction sets correctly across the History screen, we will migrate from client-side filtering to **server-side search** on FastAPI (`finaserver`) and update the Flutter mobile client (`projectfina`).
+
+## User Review Required
+
+> [!IMPORTANT]
+> This plan implements server-side search by adding a `q` parameter to `GET /transactions` on the FastAPI backend and passing the search query from the History screen.
 
 ## Proposed Changes
 
+### finaserver
+
+#### [MODIFY] [transaction.py](file:///home/trung/DataLinux/sandbox/FinA/finaserver/app/routers/transaction.py)
+- Update `get_transactions` endpoint to accept `q: Optional[str] = Query(default=None)`.
+- Add SQL `WHERE` conditions for searching across `t.content`, `t.amount`, `t.notes`, and `t.tags` using `LIKE '%q%'`.
+
 ### projectfina
 
+#### [MODIFY] [transaction_service.dart](file:///home/trung/DataLinux/sandbox/FinA/projectfina/lib/services/transaction_service.dart)
+- Update `getTransactions` function to accept `String? query` and append `q` query parameter if provided.
+
 #### [MODIFY] [history_screen.dart](file:///home/trung/DataLinux/sandbox/FinA/projectfina/lib/screens/history_screen.dart)
-- Add search controller and search query state (`_searchCtrl`, `_searchQuery`).
-- Update `_FilterBar` to include a search `TextField` with search icon and clear button.
-- Implement client-side matching helper `_matchesSearch(txn, query)` checking:
-  - `content`
-  - `amount` (raw string, rounded integer, and formatted currency string)
-  - `note` / `notes`
-  - `tags` / `tag`
-- Update list rendering to use filtered transactions list (`_filteredTxns`).
-- Update empty state view when search yields no results.
+- Pass `query: _searchQuery` into `getTransactions` inside `_load()`.
+- Trigger `_load()` (or debounced reload) when search query changes.
+- Remove client-side `_filteredTxns` and render `_txns` directly.
 
 ## Verification Plan
 
 ### Automated Tests
-- Run `analyze_file` on `history_screen.dart`.
+- Test FastAPI `/transactions?q=...` endpoint using Python test script or curl.
+- Run `analyze_file` on modified Dart files.
 
 ### Manual Verification
-- Test entering keywords matching content, amount, notes, and tags on the History screen.
+- Test searching by content, amount, notes, and tags on the History screen.

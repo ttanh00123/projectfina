@@ -64,7 +64,8 @@ Future<List<Map<String, dynamic>>> getTransactions(
   int? walletId,
   int? categoryId,
   String? fromDate,
-  String? toDate
+  String? toDate,
+  String? query,
 }) async {
   final params = {
     'limit':  '$limit',
@@ -74,6 +75,7 @@ Future<List<Map<String, dynamic>>> getTransactions(
     if (categoryId != null) 'category_id': '$categoryId',
     if (fromDate   != null) 'from_date':   fromDate,
     if (toDate     != null) 'to_date':     toDate,
+    if (query      != null && query.trim().isNotEmpty) 'q': query.trim(),
   };
 
   final r = await http.get(

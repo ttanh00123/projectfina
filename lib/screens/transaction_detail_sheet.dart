@@ -44,30 +44,18 @@ class TransactionDetailSheet extends StatelessWidget {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white, // hoặc Theme.of(context).colorScheme.surface
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.all(Radius.circular(20)),
       ),
       padding: EdgeInsets.only(
+        top: 8,
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Drag handle
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-
           // Header: icon + type + amount + badge
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
             child: Row(
               children: [
                 TransactionIconWidget(type: type, radius: 28, iconSize: 20),

@@ -167,6 +167,35 @@ flowchart TD
     Step8 --> End
 ```
 
+### 5.3 Keyword Updating & Over-The-Air (OTA) Sync Mechanism
+
+Keywords and parsing rules can be updated using two distinct approaches:
+
+1. **Local Development Updates**:
+   - Directly edit `assets/parser_rules.json` to add or modify keywords, intents, or categories.
+   - Run `flutter test` or `flutter run` to apply the bundled rules immediately.
+
+2. **Over-The-Air (OTA) Remote Server Updates**:
+   FinA features a robust remote update mechanism via `ParserRulesManager` that allows updating keywords on user devices without requiring an App Store or Google Play release.
+   - **Manifest Configuration (`manifest.json`)**: Hosted on the backend server:
+     ```json
+     {
+       "version": 2,
+       "url": "parser_rules_2.json",
+       "sha256": "<hex_checksum>",
+       "minEngine": 1
+     }
+     ```
+   - **Safety & Validation Pipeline**: When `mgr.checkForUpdate()` runs in the background at app startup, it enforces strict safeguards:
+     1. **Version Check**: Ensures `manifest.version > currentVersion`.
+     2. **Engine Compatibility**: Verifies `minEngine <= kParserEngineVersion`.
+     3. **Checksum Integrity**: Computes SHA-256 of the downloaded rule pack and matches it against `manifest.sha256`.
+     4. **Automated Self-Tests**: Executes all test cases defined in `tests` within the rule pack via `LocalTransactionParser.runSelfTests(pack)`. If any test fails, the update is rejected.
+   - **Persistence**: Once validated, the new rule pack is saved to local storage (`FileParserRulesStorage` on mobile or `SharedPreferencesParserRulesStorage` on web) and applied instantly.
+    Step7 --> Step8["8. Category Classification"]
+    Step8 --> End
+```
+
 1. **Date & Time Extraction (`_extractDateTime`)**:
    - Parses explicit dates (e.g., `ngày 15/05`, `15/5/2026`).
    - Parses relative day expressions (e.g., `hôm qua`, `hôm nay`, `hôm kia`, `yesterday`, `today`) mapped via `relativeDays` to day offsets.
